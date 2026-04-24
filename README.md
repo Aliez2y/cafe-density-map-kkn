@@ -32,16 +32,3 @@
 *   **Google Places API:** ใช้ในช่วงเตรียมข้อมูล (Scraping) เพื่อดึงพิกัดที่แม่นยำของคาเฟ่ทั้งหมดในขอนแก่น
 
 ---
-
-## 📂 Project Structure
-```text
-cafe-density-map-kkn/
-│
-├── index.html          # โครงสร้างหน้าแผนที่และ UI
-├── style.css           # สไตล์ดีไซน์ (Glassmorphism & Layout)
-├── webserver.js        # โค้ด Backend และ REST API Endpoints
-├── api.env             # ไฟล์เก็บรหัสผ่าน (ไม่ได้อัปขึ้น GitHub)
-├── package.json        # รายการ Dependencies
-├── README.md           # เอกสารอธิบายโปรเจคนี้
-└── image/              # เก็บรูปภาพที่ใช้บนแผนที่ (หมุด, GPS)
-```
