@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cafe Density Map - Khon Kaen</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div id="map"></div>
+    <div class="search-box" id="searchBox">
+        <input type="text" id="searchInput" class="form-control mb-2 rounded-pill" placeholder="ค้นหาร้านคาเฟ่..."
+            onkeyup="showSuggestions()">
+        <div id="suggestions" class="suggestions-box"></div>
+        <button onclick="searchCafe()" class="theme-btn w-100 rounded-pill p-2">ค้นหา</button>
+        <!-- ปุ่มแสดงตัวกรอง -->
+        <button onclick="toggleFilter()" class="theme-btn-outline w-100 mt-2 rounded-pill p-2">ตัวกรองทั้งหมด</button>
+
+        <!-- กล่องตัวกรอง (เริ่มต้นซ่อน) -->
+        <div id="filterBox" class="filter-box mt-2" style="display: none;">
+            <div id="filteredCafeCount">จำนวนร้านที่แสดง: 0</div>
+            <label>คะแนนรีวิวขั้นต่ำ:</label>
+            <select id="minRating" class="form-select mb-2 rounded-pill" onchange="applyFilters()">
+                <option value="0">ทั้งหมด</option>
+                <option value="3">3 ดาวขึ้นไป</option>
+                <option value="4">4 ดาวขึ้นไป</option>
+                <option value="4.5">4.5 ดาวขึ้นไป</option>
+                <option value="5">5 ดาว</option>
+            </select>
+
+            <label>จำนวนรีวิวขั้นต่ำ:</label>
+            <select id="minReviews" class="form-select mb-2 rounded-pill" onchange="applyFilters()">
+                <option value="0">ทั้งหมด</option>
+                <option value="10">10 รีวิวขึ้นไป</option>
+                <option value="50">50 รีวิวขึ้นไป</option>
+                <option value="100">100 รีวิวขึ้นไป</option>
+                <option value="200">200 รีวิวขึ้นไป</option>
+                <option value="500">500 รีวิวขึ้นไป</option>
+            </select>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="filterOpenNow" onchange="applyFilters()">
+                <label class="form-check-label" for="filterOpenNow">
+                    แสดงเฉพาะร้านที่เปิดอยู่
+                </label>
+            </div>
+        </div>
+    </div>
+    <div class="info-box sidebar-hidden" id="infoBox">
+        <button class="close-sidebar-btn float-end" onclick="closeInfoBox()">✕</button>
+        <div id="infoContent"></div>
+        <div id="reviewSection">
+            <h6 class="mb-3 mt-4" style="font-weight:600;">เขียนรีวิว</h6>
+            <input type="number" id="rating" class="form-control custom-input mb-2" placeholder="ให้คะแนน (1-5)" min="1" max="5">
+            <textarea id="reviewText" class="form-control custom-input mb-3" placeholder="เขียนรีวิว..."></textarea>
+            <button onclick="submitReview()" class="theme-btn w-100 rounded-pill p-2">ส่งรีวิว</button>
+        </div>
+    </div>
+    <div class="user-location">
+        <button onclick="locateUser()" class="btn btn-primary btn-lg shadow-lg rounded-circle">
+            <img src="./image/GPS.png" alt="Locate" class="button-icon">
+        </button>
+    </div>
+    </div>
+    <div class="basemap-switcher">
+        <button id="btn-street" onclick="switchBasemap('street')" class="map-control-btn active-btn">Street</button>
+        <button id="btn-dark" onclick="switchBasemap('dark')" class="map-control-btn">Dark</button>
+        <button id="btn-satellite" onclick="switchBasemap('satellite')" class="map-control-btn">Satellite</button>
+    </div>
+    <div class="view-switcher">
+        <button id="btn-marker" onclick="toggleView('marker')" class="map-control-btn active-btn">Marker View</button>
+        <button id="btn-heatmap" onclick="toggleView('heatmap')" class="map-control-btn">Heatmap View</button>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+
+    <script>
+        // Initializing the map with a default center and zoom level
+        let map = L.map('map').setView([16.4322, 102.8236], 14);
+        let markers = [], heatData = [], heatLayer;
+        let currentView = 'marker';
+        let filteredCafes = [];
+
+        // Base map layers
+        const baseMaps = {
+            dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+            street: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+            satellite: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png'
+        };
+
+        // Set initial tile layer to street view
+        let currentLayer = L.tileLayer(baseMaps.street).addTo(map);
+        const customIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: `<svg width="34" height="48" viewBox="0 0 30 42" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M15 0C6.716 0 0 6.716 0 15c0 11.25 15 27 15 27s15-15.75 15-27c0-8.284-6.716-15-15-15zm0 22c-3.866 0-7-3.134-7-7s3.134-7 7-7 7 3.134 7 7-3.134 7-7 7z" fill="#E74C3C" stroke="#FFFFFF" stroke-width="2"/></svg>`,
+            iconSize: [34, 48],
+            iconAnchor: [17, 48],
+            popupAnchor: [0, -48]
+        });
+        const selectedIcon = L.divIcon({
+            className: 'custom-div-icon',
+            html: `<svg width="44" height="60" viewBox="0 0 30 42" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M15 0C6.716 0 0 6.716 0 15c0 11.25 15 27 15 27s15-15.75 15-27c0-8.284-6.716-15-15-15zm0 22c-3.866 0-7-3.134-7-7s3.134-7 7-7 7 3.134 7 7-3.134 7-7 7z" fill="#F39C12" stroke="#FFFFFF" stroke-width="2"/></svg>`,
+            iconSize: [44, 60],
+            iconAnchor: [22, 60],
+            popupAnchor: [0, -60]
+        });
+
+        let selectedMarker = null;
+
+        // Function to switch base map layer
+        function switchBasemap(type) {
+            map.removeLayer(currentLayer);
+            currentLayer = L.tileLayer(baseMaps[type]).addTo(map);
+
+            // จัดการสีกรอบปุ่มที่ถูกเลือก
+            document.querySelectorAll('.basemap-switcher button').forEach(btn => btn.classList.remove('active-btn'));
+            document.getElementById(`btn-${type}`).classList.add('active-btn');
+
+            toggleView(currentView);
+        }
+
+        // Function to fetch cafes from the server and display them on the map
+        function fetchCafes() {
+            fetch("/cafes")
+                .then(response => response.json())
+                .then(data => {
+                    console.log("📌 Data received:", data);
+                    if (!Array.isArray(data) || data.length === 0) {
+                        alert("ไม่พบข้อมูลร้านคาเฟ่ กรุณาลองใหม่");
+                        return;
+                    }
+
+                    markers.forEach(marker => map.removeLayer(marker));
+                    markers = [];
+                    heatData = [];
+
+                    filteredCafes = data;
+
+                    // Add markers for each cafe
+                    data.forEach(cafe => {
+                        let marker = L.marker([cafe.latitude, cafe.longitude], { icon: customIcon });
+                        marker.on('click', () => showInfo(cafe));
+                        markers.push(marker);
+                        heatData.push([cafe.latitude, cafe.longitude, 1]);
+                    });
+
+                    document.getElementById("filteredCafeCount").textContent = `จำนวนร้านที่แสดง: ${filteredCafes.length}`;
+
+                    toggleView(currentView);
+                })
+                .catch(error => console.error("❌ Error loading data:", error));
+        }
+
+        // Function to apply filters based on rating, reviews, and open hours
+        function applyFilters() {
+            const minRating = parseFloat(document.getElementById("minRating").value) || 0;
+            const minReviews = parseInt(document.getElementById("minReviews").value) || 0;
+            const openNowChecked = document.getElementById("filterOpenNow").checked;
+
+            markers.forEach(marker => map.removeLayer(marker));
+            markers = [];
+            heatData = [];
+
+            // Apply filters locally to avoid duplicate DB fetch
+            const filteredResults = filteredCafes.filter(cafe => {
+                const isOpen = openNowChecked ? checkOpenNow(cafe.opening_hours) : true;
+                return cafe.rating >= minRating && cafe.total_reviews >= minReviews && isOpen;
+            });
+
+            filteredResults.forEach(cafe => {
+                let marker = L.marker([cafe.latitude, cafe.longitude], { icon: customIcon });
+                marker.on('click', () => { if (currentView === 'marker') showInfo(cafe); });
+                markers.push(marker);
+                heatData.push([cafe.latitude, cafe.longitude, 1]);
+            });
+
+            document.getElementById("filteredCafeCount").textContent = `จำนวนร้านที่แสดง: ${filteredResults.length}`;
+            showSuggestions();
+            toggleView(currentView);
+        }
+
+        // Function to toggle between marker view and heatmap view
+        function toggleView(mode) {
+            currentView = mode;
+
+            // จัดการสีกรอบปุ่มที่ถูกเลือก
+            document.querySelectorAll('.view-switcher button').forEach(btn => btn.classList.remove('active-btn'));
+            document.getElementById(`btn-${mode}`).classList.add('active-btn');
+
+            if (mode === 'marker') {
+                markers.forEach(marker => marker.addTo(map));
+                if (heatLayer) map.removeLayer(heatLayer);
+                document.getElementById("searchBox").style.display = "block";
+            } else if (mode === 'heatmap') {
+                markers.forEach(marker => map.removeLayer(marker));
+                if (heatLayer) map.removeLayer(heatLayer);
+                heatLayer = L.heatLayer(heatData, {
+                    radius: 35, blur: 8, maxZoom: 18, max: 1.0,
+                    gradient: { 0.2: '#00008B', 0.4: '#800080', 0.6: '#8B0000', 0.8: '#4B0082', 1.0: '#000000' }
+                }).addTo(map);
+                document.getElementById("searchBox").style.display = "none";
+                closeInfoBox();
+            }
+        }
+
+        function locateUser() {
+            if (!navigator.geolocation) {
+                alert("เบราว์เซอร์ของคุณไม่รองรับการระบุตำแหน่ง!");
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    const userLat = position.coords.latitude;
+                    const userLng = position.coords.longitude;
+
+                    console.log("📍 ตำแหน่งของคุณ:", userLat, userLng);
+
+                    // ลบหมุดตำแหน่งเก่าถ้ามี
+                    if (window.userMarker) {
+                        map.removeLayer(window.userMarker);
+                    }
+
+                    // เพิ่มหมุดตำแหน่งผู้ใช้
+                    window.userMarker = L.marker([userLat, userLng], {
+                        icon: L.icon({ iconUrl: './image/human.png', iconSize: [40, 40] })
+                    }).addTo(map)
+                        .bindPopup("คุณอยู่ที่นี่!")
+                        .openPopup();
+
+                    // ขยับแผนที่ไปที่ตำแหน่งของผู้ใช้
+                    map.setView([userLat, userLng], 14);
+                },
+                (error) => {
+                    console.error("❌ ไม่สามารถระบุตำแหน่ง:", error);
+                    alert("ไม่สามารถระบุตำแหน่งของคุณได้!");
+                }
+            );
+        }
+
+
+        // Function to show suggestions based on the search input
+        function showSuggestions() {
+            const input = document.getElementById("searchInput").value.toLowerCase();
+            const suggestions = document.getElementById("suggestions");
+
+            suggestions.innerHTML = '';
+            suggestions.style.display = 'none';
+
+            if (!input || currentView === 'heatmap') return;
+
+            const matchedCafes = filteredCafes.filter(cafe => cafe.name.toLowerCase().includes(input));
+
+            if (matchedCafes.length > 0) {
+                suggestions.style.display = 'block';
+                matchedCafes.forEach(cafe => {
+                    const item = document.createElement("a");
+                    item.href = "#";
+                    item.className = "list-group-item list-group-item-action";
+                    item.textContent = cafe.name;
+                    item.onclick = () => {
+                        document.getElementById("searchInput").value = cafe.name;
+                        suggestions.innerHTML = '';
+                        searchCafe(cafe);
+                    };
+                    suggestions.appendChild(item);
+                });
+            }
+        }
+
+        // Function to search for a specific cafe
+        function searchCafe(cafe = null) {
+            if (!cafe) {
+                const searchInput = document.getElementById("searchInput").value.trim().toLowerCase();
+
+                // ✅ ตรวจสอบว่าช่องค้นหาไม่ว่างเปล่า
+                if (!searchInput) {
+                    alert("กรุณากรอกชื่อร้านคาเฟ่");
+                    return; // หยุดการทำงาน
+                }
+
+                const foundCafe = filteredCafes.find(c => c.name.toLowerCase().includes(searchInput));
+
+                if (foundCafe) {
+                    document.getElementById("searchInput").value = foundCafe.name;
+                    map.setView([foundCafe.latitude, foundCafe.longitude], 16);
+                    showInfo(foundCafe);
+
+                    // ✅ ส่งข้อมูลไปยัง Backend
+                    logSearchData(foundCafe.name, foundCafe.longitude, foundCafe.latitude);
+                } else {
+                    alert("ไม่พบร้านคาเฟ่ที่ค้นหา");
+                }
+            } else {
+                document.getElementById("searchInput").value = cafe.name;
+                map.setView([cafe.latitude, cafe.longitude], 16);
+                showInfo(cafe);
+
+                // ✅ ส่งข้อมูลไปยัง Backend
+                logSearchData(cafe.name, cafe.longitude, cafe.latitude);
+            }
+        }
+
+        async function logSearchData(query, lon, lat) {
+            const data = {
+                search_query: query,      // ✅ คำค้นหาที่ผู้ใช้ป้อน
+                search_longitude: lon,   // ✅ ตำแหน่งลองจิจูด
+                search_latitude: lat,    // ✅ ตำแหน่งละติจูด
+                timestamp: new Date().toISOString(),
+            };
+
+            console.log("📤 กำลังส่งข้อมูลไปยัง Server [log-search]:", data);
+
+            fetch('/api/log-search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data),
+            })
+                .then(response => response.json())
+                .then(result => console.log("📌 Data logged successfully [log-search]:", result))
+                .catch(error => console.error("❌ เกิดข้อผิดพลาด [log-search]:", error));
+        }
+
+        // Function to format opening hours and show if cafe is open or closed
+        function formatOpeningHours(openingHours) {
+            if (!openingHours) return "ไม่มีข้อมูลเวลาเปิด-ปิด";
+
+            const now = new Date();
+            const dayIndex = now.getDay(); // 0 = Sunday, 1 = Monday, ..., 6 = Saturday
+            const currentTime = now.getHours() * 100 + now.getMinutes();
+
+            const todayHours = openingHours.periods?.find(period => period.open.day === dayIndex);
+            if (!todayHours) return "ไม่มีข้อมูลวันนี้";
+
+            const openTime = todayHours.open.time;
+            const closeTime = todayHours.close?.time || "2359"; // Close at midnight if no data
+
+            if (currentTime >= openTime && currentTime < closeTime) {
+                return `🟢 เปิดอยู่ (ปิด ${formatTime(closeTime)})`;
+            } else {
+                return `🔴 ปิดแล้ว (เปิด ${formatTime(openTime)})`;
+            }
+        }
+
+        // Function to format time
+        function formatTime(timeStr) {
+            return `${timeStr.slice(0, 2)}:${timeStr.slice(2)}`;
+        }
+
+        // Function to check if the cafe is open now
+        function checkOpenNow(openingHours) {
+            if (!openingHours) return false;
+
+            const now = new Date();
+            const dayIndex = now.getDay();
+            const currentTime = now.getHours() * 100 + now.getMinutes();
+
+            const todayHours = openingHours.periods?.find(period => period.open.day === dayIndex);
+            if (!todayHours || !todayHours.open) return false;
+
+            const closeTime = todayHours.close?.time || "2359";
+            const openTime = todayHours.open.time;
+            return currentTime >= todayHours.open.time && currentTime < closeTime;
+        }
+
+        // Function to show information about a selected cafe
+        let selectedCafe = null;
+        function showInfo(cafe) {
+            selectedCafe = cafe;
+            document.getElementById("infoBox").classList.remove("sidebar-hidden");
+            document.getElementById("infoContent").innerHTML = `
+        <h5>${cafe.name}</h5>
+        <p>${cafe.address || 'ไม่มีข้อมูลที่อยู่'}</p>
+        <p>${formatOpeningHours(cafe.opening_hours)}</p>
+        <p>⭐ Rating: ${cafe.rating || 'N/A'}</p>
+        <p>⭐ Total Reviews: ${cafe.total_reviews || 'N/A'}</p>
+        ${cafe.photo_url ? `<img src="${cafe.photo_url}" class="img-fluid rounded mt-2">` : ''}
+    `;
+            map.setView([cafe.latitude, cafe.longitude], 16);
+
+            // บันทึกข้อมูลการคลิกที่ร้าน
+            logClickData(cafe.place_id);  // ส่ง place_id หรือข้อมูลอื่นที่ต้องการบันทึก
+
+            // ✅ คืนค่าไอคอนเดิมของหมุดที่เลือกก่อนหน้า (ถ้ามี)
+            if (selectedMarker) {
+                selectedMarker.setIcon(customIcon); // เปลี่ยนกลับเป็นไอคอนเดิม
+            }
+
+            // ✅ ค้นหาหมุดของร้านที่เลือก
+            selectedMarker = markers.find(marker => {
+                const latLng = marker.getLatLng();
+                return latLng.lat === cafe.latitude && latLng.lng === cafe.longitude;
+            });
+
+            // ✅ เปลี่ยนไอคอนของหมุดที่ถูกเลือกใหม่
+            if (selectedMarker) {
+                selectedMarker.setIcon(selectedIcon);
+            }
+        }
+        // ✅ ฟัง event เมื่อ popup ถูกปิด → คืนค่าหมุดที่เปลี่ยนไป
+        map.on('popupclose', function (event) {
+            // ✅ ตรวจสอบว่าหมุดไหนมี popup เปิดอยู่ แล้วคืนค่าหมุดทั้งหมดเป็นไอคอนเดิม
+            map.eachLayer(function (layer) {
+                if (layer instanceof L.Marker && layer.getIcon() === selectedIcon) {
+                    layer.setIcon(customIcon);
+                }
+            });
+
+            selectedMarker = null; // ล้างค่า selectedMarker
+        });
+
+        async function logClickData(cafeId) {
+            const data = {
+                cafe_id: cafeId,
+                timestamp: new Date().toISOString(),
+            };
+
+            console.log("📤 กำลังส่งข้อมูลไปยัง Server [log-click]:", data);
+
+            fetch('/api/log-click', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(data),
+            })
+                .then(response => response.json())
+                .then(result => console.log("📌 Data logged successfully [log-click]:", result))
+                .catch(error => console.error("❌ เกิดข้อผิดพลาด [log-click]:", error));
+        }
+
+        // ✅ เพิ่มโค้ดนี้ใน script ที่อยู่ใน index.html หรือไฟล์ .js ที่เชื่อมโยง
+        async function submitReview() {
+            const rating = document.getElementById('rating').value;
+            const reviewText = document.getElementById('reviewText').value;
+            const placeId = selectedCafe.place_id;
+
+            if (!rating || !reviewText || rating < 1 || rating > 5) {
+                alert('กรุณาใส่คะแนน (1-5) และข้อความรีวิว');
+                return;
+            }
+
+            document.getElementById('rating').value = "";
+            document.getElementById('reviewText').value = "";
+
+            const reviewData = {
+                place_id: placeId,
+                user_rating: parseFloat(rating),
+                user_review: reviewText,
+                review_timestamp: new Date().toISOString(),
+            };
+
+            console.log("📤 ส่งรีวิว:", reviewData);
+
+            fetch('/api/log-review', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(reviewData),
+            })
+                .then(response => response.json())
+                .then(result => {
+                    console.log("✅ บันทึกรีวิวสำเร็จ:", result);
+                    alert("รีวิวของคุณถูกบันทึกแล้ว!");
+                })
+                .catch(error => {
+                    console.error("❌ เกิดข้อผิดพลาดในการส่งรีวิว:", error);
+                    alert("เกิดข้อผิดพลาดในการบันทึกรีวิว");
+                });
+        }
+
+        // ✅ ตรวจสอบว่าฟังก์ชันถูกเพิ่มใน global scope
+        window.submitReview = submitReview;
+
+        // Function to close the info box
+        function closeInfoBox() {
+            document.getElementById("infoBox").classList.add("sidebar-hidden");
+            document.getElementById("searchInput").value = "";
+
+            if (selectedMarker) {
+                selectedMarker.setIcon(customIcon);
+                selectedMarker = null; // ล้างค่าตัวแปร
+            }
+        }
+
+        // Toggle filter box visibility
+        function toggleFilter() {
+            const filterBox = document.getElementById("filterBox");
+            filterBox.style.display = (filterBox.style.display === "none") ? "block" : "none";
+        }
+
+        // Initialize cafes when the page loads
+        fetchCafes();
+    </script>
+
+</body>
+
+</html>
