@@ -33,37 +33,6 @@
 
 ---
 
-## 🚀 How to Run (วิธีรันโปรเจค)
-
-### 1. Requirements (สิ่งที่ต้องมี)
-- [Node.js](https://nodejs.org/) (เวอร์ชัน 14 ขึ้นไป)
-- [PostgreSQL](https://www.postgresql.org/) (สำหรับการเชื่อมต่อฐานข้อมูล)
-
-### 2. Installation (การติดตั้ง)
-โคลนโปรเจคนี้ลงมาที่เครื่องของคุณ และทำการติดตั้ง Dependencies ที่จำเป็น:
-```bash
-git clone https://github.com/Aliez2y/cafe-density-map-kkn.git
-cd cafe-density-map-kkn
-npm install
-```
-
-### 3. Environment Setup (ตั้งค่าตัวแปรระบบ)
-สร้างไฟล์ชื่อ `api.env` ไว้ในโฟลเดอร์เดียวกับโปรเจค และกรอกข้อมูลต่อไปนี้:
-```env
-DATABASE_URL=postgres://[user]:[password]@[host]:[port]/[database]
-GOOGLE_PLACES_API_KEY=YOUR_GOOGLE_PLACES_API_KEY
-```
-*(หมายเหตุ: นำข้อมูลของคุณใส่แทนในช่องว่าง)*
-
-### 4. Start the Server (เริ่มทำงาน)
-รันคำสั่งด้านล่างเพื่อเปิดการใช้งาน Backend และ Frontend:
-```bash
-node webserver.js
-```
-จากนั้นเปิดเบราว์เซอร์ไปที่: **http://localhost:3000** 🚀
-
----
-
 ## 📂 Project Structure
 ```text
 cafe-density-map-kkn/
